@@ -134,6 +134,8 @@ export function createStructuredAgentSessionOutgrownRetirement(input: {
         return input.stopOutgrownAgent(sessionId, onlyIf)
       },
       ...childAccountReads(deps, sessionId),
+      launchInstructionsChanged: () =>
+        deps.turnContext?.launchInstructionsChanged?.(sessionId) ?? Promise.resolve(false),
       launchToolsChanged: async () => {
         const kept = await deps.adapter.keptLaunchOutgrown?.(
           sessionId,

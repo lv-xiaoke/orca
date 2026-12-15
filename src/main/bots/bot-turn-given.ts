@@ -21,13 +21,14 @@ import {
 /** Null: the agent's copy is unknown, so the next turn sends the file. */
 export type BotTurnGiven = BotTurnSkills & {
   folder: string
+  /** A turn notice changes what the chat has heard, never the running agent's system prompt. */
+  launchedSoul: string | null
   soul: string | null
   memory: string | null
   /** What the agent knows of MEMORY.md (`botMemoryKnown`), so a change sends only its lines; null:
    *  unknown. */
   memoryText: string | null
-  /** The files as the chat last had them. A resume leaves `soul` and `memory` unknown, so it sends
-   *  both; this only tells which of them changed. */
+  /** The previous files for the change note, even when a rebuilt prompt already has the edit. */
   lastHad: { soul: string | null; memory: string | null }
   /** memory/ as the agent has seen it; null: unknown, so the next turn takes it as seen. */
   topics: BotMemoryTopics | null
@@ -63,14 +64,17 @@ export function launchedBotTurnGiven(launch: {
   resumed: boolean
 }): BotTurnGiven {
   const { files, delivered, prior } = launch
+  const soul = delivered ? fingerprint(files.soul) : null
+  const previousSoul = prior?.lastHad.soul ?? prior?.soul ?? null
   return {
     botId: launch.botId,
     folder: launch.folder,
-    soul: delivered ? fingerprint(files.soul) : null,
+    launchedSoul: launch.orcaRules.rebuilt ? soul : null,
+    soul,
     memory: delivered ? fingerprint(files.memory) : null,
     memoryText: delivered ? botMemoryKnown(null, files.memory) : null,
     lastHad: {
-      soul: prior?.soul ?? prior?.lastHad.soul ?? null,
+      soul: launch.resumed && previousSoul !== soul ? previousSoul : null,
       memory: prior?.memory ?? prior?.lastHad.memory ?? null
     },
     topics: launch.resumed ? (prior?.topics ?? null) : null,
@@ -125,7 +129,7 @@ export function botTurnHomeUpdate(
   const topicsNow = entry.topics ? botMemoryTopicsUpdateText(entry.topics, topics) : null
   const soulNow = soul !== entry.soul ? botSoulUpdateText(files.soul, personTurn) : null
   // The row names only a file that differs from what the chat last had, not a resume's resend.
-  const hadSoul = entry.soul ?? entry.lastHad.soul
+  const hadSoul = entry.lastHad.soul ?? entry.soul
   const hadMemory = entry.memory ?? entry.lastHad.memory
   const changed: BotContextChange[] = [
     ...(soul !== hadSoul ? ['soul' as const] : []),
@@ -136,6 +140,7 @@ export function botTurnHomeUpdate(
     note: changed.length > 0 ? botContextNoteBody({ botId: entry.botId, changed }) : null,
     given: () => ({
       soul,
+      lastHad: { ...entry.lastHad, soul: null },
       memory,
       memoryText: botMemoryKnown(entry.memoryText, files.memory),
       memoryRecord,

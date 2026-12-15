@@ -1,4 +1,5 @@
 // A running bot chat hears of outside memory changes and receipts its own committed writes.
+import { join } from 'node:path'
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import {
   type BotMemoryTopics,
@@ -139,6 +140,14 @@ export function createBotTurnContext(
       const entry = given.get(sessionId)
       return entry ? botLaunchedInstructions(entry.orcaRules) : null
     },
+    launchInstructionsChanged: async (sessionId) => {
+      const entry = given.get(sessionId)
+      if (!entry || entry.launchedSoul === null) {
+        return false
+      }
+      const soul = await fs.readText(join(entry.folder, 'SOUL.md'))
+      return soul !== null && fingerprint(soul) !== entry.launchedSoul
+    },
     launchUpdate: async (sessionId, message, held) => {
       const stored = await storedAfterTurn(sessionId)
       if (!stored) {
@@ -166,7 +175,7 @@ export function createBotTurnContext(
         update(sessionId, { ...home.given(), ...(skillsNow ? { skills: skillsNow.skills } : {}) })
       )
       const plan =
-        text.length === 0
+        text.length === 0 && !home.note
           ? null
           : { text: text.join('\n\n'), ...(home.note ? { note: home.note } : {}), given: taken }
       return withOrcaRules(sessionId, entry, held, plan)
@@ -198,7 +207,7 @@ export function createBotTurnContext(
       const others = recent && recent.key !== entry.recentChats ? recent.text : null
       const workNotes = [work, unanswered?.text].filter(Boolean)
       const updates = [...home.updates, skillsNow?.text, others].filter(Boolean)
-      if (updates.length === 0 && !rules && workNotes.length === 0) {
+      if (updates.length === 0 && !rules && workNotes.length === 0 && !home.note) {
         return withOrcaRules(sessionId, entry, held, null)
       }
       return withOrcaRules(sessionId, entry, held, {

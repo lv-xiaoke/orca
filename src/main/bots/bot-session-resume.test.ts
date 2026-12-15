@@ -26,6 +26,7 @@ function bot(
   memory: string,
   kind: TurnKind = 'person',
   reads: {
+    agent?: 'pi' | 'claude'
     recentChats?: Parameters<typeof createBotTurnContext>[6]
     unanswered?: Parameters<typeof createBotTurnContext>[7]
   } = {}
@@ -52,15 +53,16 @@ function bot(
     reads.unanswered
   )
   const launch = async (chain: unknown[]) => {
+    const agent = reads.agent ?? 'claude'
     await botSessionInstructions(
       context,
-      [{ id: 'b1', name: 'Scout', agent: 'claude', folderWorkspaceId: 'home' }],
+      [{ id: 'b1', name: 'Scout', agent, folderWorkspaceId: 'home' }],
       {
         sessionId: 's1',
-        provider: 'claude',
+        provider: agent,
         location: { workspaceId: folderWorkspaceKey('home') },
         providerHandleChain: chain,
-        instructionsEachStart: false
+        instructionsEachStart: agent === 'pi'
       },
       FOLDER,
       null,
@@ -70,6 +72,7 @@ function bot(
     await new Promise((resolve) => setTimeout(resolve, 0))
   }
   const chat = {
+    stale: () => context.launchInstructionsChanged?.('s1') ?? false,
     write: (name: string, text: string) => files.set(join(FOLDER, name), text),
     started: () => launch([]),
     resumed: () => launch([{ nativeId: 'c1' }]),
@@ -95,6 +98,23 @@ function bot(
   }
   return chat
 }
+
+it('a turn notice cannot refresh the running system prompt, but a rebuild does', async () => {
+  const chat = bot('Rule A', '', 'person', { agent: 'pi' })
+  await chat.started()
+  expect(await chat.stale()).toBe(false)
+  chat.write('SOUL.md', 'Rule B')
+  await chat.turn(true, 'mail')
+  expect(await chat.stale()).toBe(true)
+  await chat.resumed()
+  expect(await chat.stale()).toBe(false)
+  expect(await chat.turn()).toEqual({ soulSent: false, named: [] })
+
+  chat.write('SOUL.md', 'Rule C')
+  await chat.resumed()
+  expect(await chat.turn()).toEqual({ soulSent: false, named: ['soul'] })
+  expect(await chat.turn()).toEqual({ soulSent: false, named: [] })
+})
 
 it.each(['person', 'mail'] as const)(
   'a resumed agent is sent its files again on a %s turn, and the row names only a file that changed',

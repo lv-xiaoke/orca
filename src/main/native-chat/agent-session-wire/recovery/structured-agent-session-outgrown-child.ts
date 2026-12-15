@@ -101,8 +101,8 @@ export async function launchedUnderOtherAccount(
   return key !== null && key !== child.accountKey
 }
 
-/** The bot's tools changed since this child launched; a start reads them again. */
-async function launchedWithOtherTools(
+/** A failed read cannot establish that the running agent needs replacing. */
+async function launchChanged(
   child: OutgrownChildReading['child'],
   changed: (() => Promise<boolean>) | undefined
 ): Promise<boolean> {
@@ -110,17 +110,6 @@ async function launchedWithOtherTools(
     return false
   }
   return await changed().catch(() => false)
-}
-
-/** The installed CLI changed since this child launched; a start resumes on the new binary. */
-async function launchedWithOutdatedCli(
-  child: OutgrownChildReading['child'],
-  outdated: (() => Promise<boolean>) | undefined
-): Promise<boolean> {
-  if (!child || child.phase === 'starting' || child.close || !outdated) {
-    return false
-  }
-  return await outdated().catch(() => false)
 }
 
 /** Retire under serialization only when no work is owed; failed Stop leaves a close for startup to join. */
@@ -137,6 +126,7 @@ export async function retireOutgrownStructuredAgentSessionChild(
     launchAccountKey?: () => string | null
     launchAuthRetired?: () => boolean
     launchToolsChanged?: () => Promise<boolean>
+    launchInstructionsChanged?: () => Promise<boolean>
     launchCliOutdated?: () => Promise<boolean>
     /** The send about to be handed over; a new model pick may need the requested approval mode. */
     next?: AgentJournalSubmission
@@ -215,11 +205,13 @@ export async function retireOutgrownStructuredAgentSessionChild(
                     deps.launchAuthRetired
                   ))
                 ? 'account'
-                : (await launchedWithOtherTools(session.child, deps.launchToolsChanged))
+                : (await launchChanged(session.child, deps.launchToolsChanged))
                   ? 'tools'
-                  : (await launchedWithOutdatedCli(session.child, deps.launchCliOutdated))
-                    ? 'cli-upgrade'
-                    : null
+                  : (await launchChanged(session.child, deps.launchInstructionsChanged))
+                    ? 'instructions'
+                    : (await launchChanged(session.child, deps.launchCliOutdated))
+                      ? 'cli-upgrade'
+                      : null
   if (reason === null) {
     return
   }
